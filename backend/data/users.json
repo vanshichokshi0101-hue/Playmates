@@ -1,0 +1,42 @@
+[
+  {
+    "_id": "user_dev_id",
+    "name": "Dev Patel",
+    "email": "dev@playmates.com",
+    "phone": "+91 99999 88888",
+    "password": "$2a$10$e0F/yXWdDHLqAZC.A2arV.UFNLA0cxiuenhwPfPwbyCfUmglscqlO",
+    "plainPassword": "dev",
+    "role": "user",
+    "sport": "football"
+  },
+  {
+    "_id": "user_admin_id",
+    "name": "System Administrator",
+    "email": "admin@playmates.com",
+    "phone": "+91 00000 00000",
+    "password": "$2a$10$IltcvakDIXXtV67lf4pAKuePtijtMDE.l0GAxWyh8E.DYUYXrepDq",
+    "plainPassword": "admin",
+    "role": "admin",
+    "sport": "pickleball"
+  },
+  {
+    "_id": "user_vanshi_id",
+    "name": "Vanshi",
+    "email": "vanshi@gmail.com",
+    "phone": "7984668663",
+    "password": "$2a$10$tqhNGmSacLq1pWtrvYTVA.70mwJ8XAZnYhE6vUdKreC0LSyxA2WGW",
+    "plainPassword": "vanshi",
+    "role": "user",
+    "sport": "football"
+  },
+  {
+    "_id": "user_xyz_id",
+    "name": "xyz",
+    "email": "xyz@gmail.com",
+    "phone": "9876543210",
+    "password": "$2a$10$e0F/yXWdDHLqAZC.A2arV.UFNLA0cxiuenhwPfPwbyCfUmglscqlO",
+    "plainPassword": "xyz",
+    "role": "user",
+    "sport": "football"
+  }
+]

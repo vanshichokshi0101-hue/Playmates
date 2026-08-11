@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import Navbar from "@/components/layout/Navbar";
 import HomePage from "@/components/pages/HomePage";
 import VenuesPage from "@/components/pages/VenuesPage";
@@ -7,15 +7,11 @@ import TeamsPage from "@/components/pages/TeamsPage";
 import RegisterPage from "@/components/pages/RegisterPage";
 import ProfilePage from "@/components/pages/ProfilePage";
 import AdminPage from "@/components/pages/AdminPage";
+import AboutPage from "@/components/pages/AboutPage";
+import ContactPage from "@/components/pages/ContactPage";
 import { AppProvider, useApp } from "@/lib/store";
+import { CheckCircle, AlertCircle, Download } from "lucide-react";
 
-/**
- * ROOT APP COMPONENT
- * 
- * This is the entry component of the PlayMates application.
- * It wraps the application inside the global AppProvider (state manager)
- * and mounts the PageContent router component.
- */
 export default function App() {
   return (
     <AppProvider>
@@ -24,129 +20,83 @@ export default function App() {
   );
 }
 
-/**
- * ROUTER PAGE CONTENT COMPONENT
- * 
- * Manages the client-side single-page routing via simple React state (`activeTab`).
- * Displays different page components depending on the selected tab:
- * - "home": Main dashboard with featured listings.
- * - "venues": Sport turfs and arenas directory.
- * - "players": Matchmaking directory for racket sports.
- * - "teams": Club/Team listings and challenges.
- * - "register": Registration forms for players and teams.
- * - "profile": User's past bookings, connections, and message inbox.
- */
 function PageContent() {
-  const { currentUser } = useApp();
-  // Local states to track routing and quick-search filters across tabs
+  const { currentUser, toast, toastType } = useApp();
   const [activeTab, setActiveTab] = useState("home");
   const [selectedSport, setSelectedSport] = useState("all");
   const [selectedArea, setSelectedArea] = useState("all");
 
-  // Router handler that updates tab state and scrolls window to top smoothly
   const handleTabChange = (tab) => {
     setActiveTab(tab);
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
-  // Auto-redirect admin account to admin panel on login
-  useEffect(() => {
-    if (currentUser?.username === "admin" && activeTab !== "admin") {
-      setActiveTab("admin");
-    }
-  }, [currentUser, activeTab]);
-
-  // --- FORCE LOGIN SCREEN AS FIRST PAGE IF LOGGED-OUT ---
-  if (!currentUser) {
-    return (
-      <div className="min-h-screen bg-background flex flex-col justify-between">
-        {/* Simple Auth Header */}
-        <header className="border-b border-border py-4 bg-card">
-          <div className="max-w-md mx-auto px-4 flex items-center justify-between">
-            <div className="flex items-center gap-2 font-bold text-foreground">
-              <div className="w-7 h-7 rounded-lg bg-primary flex items-center justify-center text-xs text-primary-foreground font-bold">
-                P
-              </div>
-              PlayMates
-            </div>
-            <span className="text-xs text-muted-foreground font-semibold">Ahmedabad</span>
-          </div>
-        </header>
-
-        {/* Centered Login / Register Panel */}
-        <div className="flex-1 flex items-center justify-center bg-background py-8">
-          <ProfilePage />
-        </div>
-
-        {/* Simple Auth Footer */}
-        <footer className="border-t border-border py-4 bg-card text-center text-[10px] text-muted-foreground">
-          &copy; 2025 PlayMates Ahmedabad. All rights reserved.
-        </footer>
-      </div>
-    );
-  }
-
   return (
-    <div className="min-h-screen bg-background">
-      {/* Global Navigation Header Bar */}
-      <Navbar activeTab={activeTab} onTabChange={handleTabChange} />
+    <div className="min-h-screen bg-background relative flex flex-col justify-between">
+      <div>
+        <Navbar activeTab={activeTab} onTabChange={handleTabChange} />
 
-      {/* RENDER PAGES CONDITIONALLY DEPENDING ON activeTab STATE */}
+        {activeTab === "home" && (
+          <HomePage
+            onNavigate={handleTabChange}
+            selectedSport={selectedSport}
+            onSportChange={setSelectedSport}
+            selectedArea={selectedArea}
+            onAreaChange={setSelectedArea}
+          />
+        )}
 
-      {/* 1. Home Dashboard Page */}
-      {activeTab === "home" && (
-        <HomePage
-          onNavigate={handleTabChange}
-          selectedSport={selectedSport}
-          onSportChange={setSelectedSport}
-          selectedArea={selectedArea}
-          onAreaChange={setSelectedArea}
-        />
-      )}
+        {activeTab === "venues" && (
+          <VenuesPage initialSport={selectedSport} initialArea={selectedArea} />
+        )}
 
-      {/* 2. Turf Venues Listing Page */}
-      {activeTab === "venues" && (
-        <VenuesPage initialSport={selectedSport} initialArea={selectedArea} />
-      )}
+        {activeTab === "players" && <PlayersPage />}
 
-      {/* 3. Matchmaking Players Directory Page */}
-      {activeTab === "players" && <PlayersPage />}
+        {activeTab === "teams" && <TeamsPage />}
 
-      {/* 4. Teams Directory Page */}
-      {activeTab === "teams" && <TeamsPage />}
+        {activeTab === "about" && <AboutPage onNavigate={handleTabChange} />}
 
-      {/* 5. User Registration Forms Page */}
-      {activeTab === "register" && <RegisterPage />}
+        {activeTab === "contact" && <ContactPage />}
 
-      {/* 6. User Profile Dashboard Page */}
-      {activeTab === "profile" && <ProfilePage />}
+        {activeTab === "register" && <RegisterPage />}
 
-      {/* 7. System Administrator Console Page */}
-      {activeTab === "admin" && <AdminPage />}
+        {activeTab === "profile" && <ProfilePage />}
+
+        {activeTab === "admin" && (
+          currentUser?.role === "admin" || currentUser?.username === "admin" ? (
+            <AdminPage />
+          ) : (
+            <div className="max-w-md mx-auto text-center py-20 px-4">
+              <h1 className="text-xl font-extrabold text-red-500">Access Denied</h1>
+              <p className="text-xs text-muted-foreground mt-1">
+                You do not have administrative privileges to access this console.
+              </p>
+            </div>
+          )
+        )}
+      </div>
 
       {/* Global Application Footer */}
-      <footer className="border-t border-border bg-card">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-6 mb-6">
-            <div className="col-span-2 md:col-span-1">
-              <div className="flex items-center gap-2 font-bold text-foreground mb-2">
-                <div className="w-7 h-7 rounded-lg bg-primary flex items-center justify-center text-xs text-primary-foreground font-bold">
+      <footer className="border-t border-border/60 bg-card mt-16">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10">
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-8 mb-8">
+            <div className="col-span-2 md:col-span-1 space-y-3">
+              <div className="flex items-center gap-2 font-extrabold text-foreground text-lg">
+                <div className="w-8 h-8 rounded-xl bg-emerald-600 flex items-center justify-center text-white text-sm font-black">
                   P
                 </div>
-                PlayMates
+                <span>PlayMates</span>
               </div>
-              <p className="text-xs text-muted-foreground leading-relaxed">
-                Ahmedabad&apos;s sports community. Book venues, find players,
-                build teams, play matches.
+              <p className="text-xs text-muted-foreground leading-relaxed font-medium">
+                Ahmedabad's premier sports platform. Book turfs, find players, build teams, and play competitive &amp; friendly matches.
               </p>
             </div>
 
-            {/* Quick Links: Venues Category */}
             <div>
-              <p className="text-xs font-semibold text-foreground mb-2 uppercase tracking-wide">
-                Venues
+              <p className="text-xs font-extrabold text-foreground mb-3 uppercase tracking-wider">
+                Venues &amp; Turfs
               </p>
-              <ul className="space-y-1.5">
+              <ul className="space-y-2">
                 {[
                   "Cricket Turfs",
                   "Football Grounds",
@@ -156,7 +106,7 @@ function PageContent() {
                   <li key={v}>
                     <button
                       onClick={() => handleTabChange("venues")}
-                      className="text-xs text-muted-foreground hover:text-foreground transition-colors"
+                      className="text-xs font-medium text-muted-foreground hover:text-emerald-600 transition-colors"
                     >
                       {v}
                     </button>
@@ -165,21 +115,21 @@ function PageContent() {
               </ul>
             </div>
 
-            {/* Quick Links: Community Pages */}
             <div>
-              <p className="text-xs font-semibold text-foreground mb-2 uppercase tracking-wide">
-                Community
+              <p className="text-xs font-extrabold text-foreground mb-3 uppercase tracking-wider">
+                Community Pages
               </p>
-              <ul className="space-y-1.5">
+              <ul className="space-y-2">
                 {[
                   { label: "Find Players", tab: "players" },
-                  { label: "Teams", tab: "teams" },
-                  { label: "Register", tab: "register" },
+                  { label: "Teams Directory", tab: "teams" },
+                  { label: "About Us", tab: "about" },
+                  { label: "Contact Us", tab: "contact" },
                 ].map((l) => (
                   <li key={l.label}>
                     <button
                       onClick={() => handleTabChange(l.tab)}
-                      className="text-xs text-muted-foreground hover:text-foreground transition-colors"
+                      className="text-xs font-medium text-muted-foreground hover:text-emerald-600 transition-colors"
                     >
                       {l.label}
                     </button>
@@ -188,37 +138,58 @@ function PageContent() {
               </ul>
             </div>
 
-            {/* Coverage Areas */}
             <div>
-              <p className="text-xs font-semibold text-foreground mb-2 uppercase tracking-wide">
-                Areas
+              <p className="text-xs font-extrabold text-foreground mb-3 uppercase tracking-wider">
+                Covered Areas
               </p>
-              <ul className="space-y-1.5">
+              <ul className="space-y-2">
                 {[
                   "Satellite",
                   "Bopal",
                   "Prahlad Nagar",
                   "SG Highway",
-                  "Motera",
+                  "Thaltej & Bodakdev",
                 ].map((a) => (
                   <li key={a}>
-                    <span className="text-xs text-muted-foreground">{a}</span>
+                    <span className="text-xs font-medium text-muted-foreground">{a}</span>
                   </li>
                 ))}
               </ul>
             </div>
           </div>
 
-          <div className="border-t border-border pt-4 flex flex-col sm:flex-row items-center justify-between gap-2">
-            <p className="text-xs text-muted-foreground">
-              &copy; 2025 PlayMates Ahmedabad. All rights reserved.
-            </p>
-            <p className="text-xs text-muted-foreground">
-              Made for sports lovers in Ahmedabad
-            </p>
+          <div className="border-t border-border/60 pt-6 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-muted-foreground font-medium">
+            <div className="flex items-center gap-4">
+              <a
+                href="/sports-venue-booking.zip"
+                download="sports-venue-booking.zip"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs transition-colors shadow-xs"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>Download Project ZIP</span>
+              </a>
+              <p className="flex items-center gap-1">
+                Made for sports lovers in <span className="text-emerald-600 font-bold">Ahmedabad, Gujarat</span>
+              </p>
+            </div>
           </div>
         </div>
       </footer>
+
+      {toast && (
+        <div className={`fixed bottom-6 left-1/2 -translate-x-1/2 z-[100] text-xs font-bold px-4 py-2.5 rounded-full shadow-lg flex items-center gap-2 ${
+          toastType === "error" 
+            ? "bg-red-500 text-white border border-red-600 shadow-red-500/10" 
+            : "bg-foreground text-background"
+        }`}>
+          {toastType === "error" ? (
+            <AlertCircle className="w-4 h-4 shrink-0" />
+          ) : (
+            <CheckCircle className="w-4 h-4 shrink-0 text-emerald-400" />
+          )}
+          <span>{toast}</span>
+        </div>
+      )}
     </div>
   );
 }

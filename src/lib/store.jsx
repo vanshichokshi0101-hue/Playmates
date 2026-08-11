@@ -1,36 +1,27 @@
-import { createContext, useContext, useState, useEffect } from "react";
-
-// Base REST API URL: targets local Django port 8000 when running standalone Vite (port 3000), otherwise uses relative path
-const API_URL = typeof window !== "undefined" && window.location.origin.includes("3000")
-  ? "http://localhost:8000/api"
-  : "/api";
-
+import { createContext, useContext, useState, useEffect, useRef } from "react";
+import api, { authApi } from "@/services/authApi";
+import { io } from "socket.io-client";
 
 // Create the Context container. Other components will consume this.
 const AppContext = createContext(null);
 
-// Helper utility to generate unique random IDs (e.g. "a3f89cd")
+// Helper utility to generate unique random IDs (fallback)
 const uid = () => Math.random().toString(36).slice(2, 9);
 
-// Helper utility to format the current local time (e.g. "07:30 PM")
+// Helper utility to format the current local time
 const now = () =>
   new Date().toLocaleTimeString("en-IN", {
     hour: "2-digit",
     minute: "2-digit",
   });
 
-/**
- * Educational helper function.
- * Simulates a delay (e.g. network latency), then randomly marks a pending request
- * as 'accepted' or 'rejected' when Django backend is offline.
- */
 function scheduleResolution(id, setter) {
   setTimeout(() => {
     const outcome = Math.random() > 0.35 ? "accepted" : "rejected";
     setter((prev) =>
       prev.map((item) =>
-        item.id === id ? { ...item, status: outcome } : item,
-      ),
+        item.id === id || item._id === id ? { ...item, status: outcome } : item
+      )
     );
   }, 3200);
 }
@@ -39,75 +30,154 @@ function scheduleResolution(id, setter) {
  * APP PROVIDER COMPONENT
  * 
  * Central state provider for the React app. Automatically fetches data
- * from the Django REST API on mount. If the server is offline, falls back
- * to standard in-memory mock states seamlessly.
+ * from the Express REST API on mount. Provides Real-Time Socket.IO broadcasts
+ * for slot bookings.
  */
 export function AppProvider({ children }) {
   // --- STATE DECLARATIONS ---
-  const [bookings, setBookings] = useState([
-    {
-      id: "seed-b1",
-      venueName: "ProKick Football Arena",
-      sport: "football",
-      area: "Prahlad Nagar",
-      date: "Sat, 5 Jul",
-      slots: ["19:00", "20:00"],
-      amount: 2400,
-    },
-  ]);
-  const [connects, setConnects] = useState([
-    {
-      id: "seed-c1",
-      playerName: "Dev Patel",
-      playerAvatar: "DP",
-      sport: "football",
-      area: "Prahlad Nagar",
-      status: "accepted",
-    },
-    {
-      id: "seed-c2",
-      playerName: "Karan Joshi",
-      playerAvatar: "KJ",
-      sport: "cricket",
-      area: "Bopal",
-      status: "pending",
-    },
-  ]);
-  const [joins, setJoins] = useState([
-    {
-      id: "seed-j1",
-      teamName: "Satellite Strikers",
-      teamAvatar: "SS",
-      sport: "cricket",
-      status: "rejected",
-    },
-  ]);
+  const [allBookings, setAllBookings] = useState([]); // Master list of all bookings for real-time slot conflict checking
+  const [userBookings, setUserBookings] = useState([]);
+  const [connects, setConnects] = useState([]);
+  const [joins, setJoins] = useState([]);
   const [matches, setMatches] = useState([]);
   const [threads, setThreads] = useState([]);
   const [createdTeams, setCreatedTeams] = useState([]);
   const [createdPlayers, setCreatedPlayers] = useState([]);
   const [currentUser, setCurrentUser] = useState(null);
 
+  // Global Toast State
+  const [toast, setToast] = useState(null);
+  const [toastType, setToastType] = useState("success"); // "success" | "error"
+
+  const showToast = (message, type = "success") => {
+    setToast(message);
+    setToastType(type);
+    setTimeout(() => {
+      setToast(null);
+    }, 4000);
+  };
+
+  // --- REAL-TIME SOCKET.IO INITIALIZATION ---
+  useEffect(() => {
+    let socket;
+    try {
+      socket = io("http://localhost:8000", {
+        transports: ["websocket", "polling"],
+        timeout: 5000,
+      });
+
+      socket.on("connect_error", (err) => {
+        console.warn("Socket connection error:", err.message);
+      });
+
+      socket.on("connect", () => {
+        console.log("⚡ Real-time Socket Connected:", socket.id);
+      });
+
+    socket.on("bookingCreated", (newBooking) => {
+      setAllBookings((prev) => {
+        const exists = prev.some((b) => b._id === newBooking._id || b.id === newBooking.id);
+        if (exists) return prev;
+        return [newBooking, ...prev];
+      });
+    });
+
+    socket.on("bookingCancelled", ({ bookingId }) => {
+      setAllBookings((prev) => prev.filter((b) => b._id !== bookingId && b.id !== bookingId));
+      setUserBookings((prev) => prev.filter((b) => b._id !== bookingId && b.id !== bookingId));
+    });
+
+    // Real-Time Socket.IO Player Connection Listener
+    socket.on("connectCreated", (newConnect) => {
+      setConnects((prev) => {
+        const exists = prev.some((c) => c._id === newConnect._id || c.id === newConnect.id);
+        if (exists) return prev;
+        return [newConnect, ...prev];
+      });
+    });
+
+    // Real-Time Socket.IO Team Join Request Listener
+    socket.on("joinCreated", (newJoin) => {
+      setJoins((prev) => {
+        const exists = prev.some((j) => j._id === newJoin._id || j.id === newJoin.id);
+        if (exists) return prev;
+        return [newJoin, ...prev];
+      });
+    });
+
+    // Real-Time Socket.IO Match Challenge Listener
+    socket.on("matchCreated", (newMatch) => {
+      setMatches((prev) => {
+        const exists = prev.some((m) => m._id === newMatch._id || m.id === newMatch.id);
+        if (exists) return prev;
+        return [newMatch, ...prev];
+      });
+    });
+
+    // Real-Time Socket.IO Chat Thread Listener
+    socket.on("threadUpdated", (updatedThread) => {
+      setThreads((prev) => {
+        const idx = prev.findIndex((t) => t.playerName === updatedThread.playerName || t._id === updatedThread._id);
+        if (idx !== -1) {
+          const clone = [...prev];
+          clone[idx] = updatedThread;
+          return clone;
+        }
+        return [updatedThread, ...prev];
+      });
+    });
+
+    // Real-Time Socket.IO Player Registration Listener
+    socket.on("playerCreated", (newPlayer) => {
+      setCreatedPlayers((prev) => {
+        const exists = prev.some((p) => p._id === newPlayer._id || p.id === newPlayer.id);
+        if (exists) return prev;
+        return [newPlayer, ...prev];
+      });
+    });
+
+    // Real-Time Socket.IO Team Registration Listener
+    socket.on("teamCreated", (newTeam) => {
+      setCreatedTeams((prev) => {
+        const exists = prev.some((t) => t._id === newTeam._id || t.id === newTeam.id);
+        if (exists) return prev;
+        return [newTeam, ...prev];
+      });
+    });
+    } catch (e) {
+      console.warn("Socket initialization error:", e);
+    }
+
+    return () => {
+      if (socket) socket.disconnect();
+    };
+  }, []);
+
   // --- CONNECTIVITY: FETCH DATA ON COMPONENT MOUNT ---
   useEffect(() => {
-    // 1. Fetch public Directories (Players and Teams)
-    fetch(`${API_URL}/players`)
-      .then((res) => res.json())
-      .then((data) => setCreatedPlayers(data))
+    // 1. Fetch ALL bookings for real-time slot conflict calculation
+    api.get("/bookings?all=true")
+      .then((res) => setAllBookings(res.data))
+      .catch(() => console.log("All Bookings API offline. Using fallback."));
+
+    // 2. Fetch public Directories (Players and Teams)
+    api.get("/players")
+      .then((res) => setCreatedPlayers(res.data))
       .catch(() => console.log("Players API offline. Using local players."));
 
-    fetch(`${API_URL}/teams`)
-      .then((res) => res.json())
-      .then((data) => setCreatedTeams(data))
+    api.get("/teams")
+      .then((res) => setCreatedTeams(res.data))
       .catch(() => console.log("Teams API offline. Using local teams."));
 
-    // 2. Restore User Auth Session
+    // 3. Restore User Auth Session
     const savedUser = localStorage.getItem("playmates_user");
-    if (savedUser) {
+    const savedToken = localStorage.getItem("playmates_token");
+    if (savedUser && savedToken) {
       try {
         setCurrentUser(JSON.parse(savedUser));
       } catch (e) {
         localStorage.removeItem("playmates_user");
+        localStorage.removeItem("playmates_token");
       }
     }
   }, []);
@@ -115,8 +185,7 @@ export function AppProvider({ children }) {
   // --- CONNECTIVITY: FETCH USER-SPECIFIC DATA AFTER LOGIN ---
   useEffect(() => {
     if (!currentUser) {
-      // Clear all user-specific states when user is guest/logged out
-      setBookings([]);
+      setUserBookings([]);
       setConnects([]);
       setJoins([]);
       setMatches([]);
@@ -124,36 +193,27 @@ export function AppProvider({ children }) {
       return;
     }
 
-    const username = currentUser.username;
+    const username = currentUser.username || currentUser.email;
 
     // Fetch user-specific bookings
-    fetch(`${API_URL}/bookings?username=${username}`)
-      .then((res) => res.json())
-      .then((data) => setBookings(data))
-      .catch(() => console.log("Bookings API offline. Using fallback."));
+    api.get(`/bookings?username=${username}`)
+      .then((res) => setUserBookings(res.data))
+      .catch(() => console.log("User Bookings API offline."));
 
-    // Fetch user-specific player connects
-    fetch(`${API_URL}/connects?username=${username}`)
-      .then((res) => res.json())
-      .then((data) => setConnects(data))
+    api.get(`/connects?username=${username}`)
+      .then((res) => setConnects(res.data))
       .catch(() => console.log("Connects API offline."));
 
-    // Fetch user-specific team joins
-    fetch(`${API_URL}/joins?username=${username}`)
-      .then((res) => res.json())
-      .then((data) => setJoins(data))
+    api.get(`/joins?username=${username}`)
+      .then((res) => setJoins(res.data))
       .catch(() => console.log("Joins API offline."));
 
-    // Fetch user-specific match challenges
-    fetch(`${API_URL}/matches?username=${username}`)
-      .then((res) => res.json())
-      .then((data) => setMatches(data))
+    api.get(`/matches?username=${username}`)
+      .then((res) => setMatches(res.data))
       .catch(() => console.log("Matches API offline."));
 
-    // Fetch user-specific chat threads
-    fetch(`${API_URL}/threads?username=${username}`)
-      .then((res) => res.json())
-      .then((data) => setThreads(data))
+    api.get(`/threads?username=${username}`)
+      .then((res) => setThreads(res.data))
       .catch(() => console.log("Threads API offline."));
   }, [currentUser]);
 
@@ -161,132 +221,114 @@ export function AppProvider({ children }) {
 
   // CREATE Booking
   const addBooking = async (b) => {
-    const payload = { ...b, username: currentUser?.username };
+    const payload = {
+      ...b,
+      username: currentUser?.username || currentUser?.email || "guest",
+      userName: b.userName || currentUser?.name || "Player",
+      userPhone: b.userPhone || currentUser?.phone || "+91 99999 88888",
+    };
+
     try {
-      const res = await fetch(`${API_URL}/bookings`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-      const data = await res.json();
-      setBookings((prev) => [data, ...prev]);
+      const res = await api.post("/bookings", payload);
+      setUserBookings((prev) => [res.data, ...prev]);
+      setAllBookings((prev) => [res.data, ...prev]);
+      showToast(`Slot(s) booked successfully for ${res.data.venueName}!`, "success");
+      return res.data;
     } catch (e) {
-      // Local fallback
-      setBookings((prev) => [{ ...payload, id: uid() }, ...prev]);
+      const errMessage = e.response?.data?.error || "Failed to book slot.";
+      showToast(errMessage, "error");
+      throw new Error(errMessage);
     }
   };
 
-  // CREATE Connection request
-  const addConnect = async (c) => {
-    const payload = { ...c, username: currentUser?.username };
+  // DELETE/Cancel Booking
+  const cancelBooking = async (bookingId) => {
     try {
-      const res = await fetch(`${API_URL}/connects`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-      const data = await res.json();
-      setConnects((prev) => [data, ...prev]);
+      await api.delete(`/bookings/${bookingId}`);
+      setUserBookings((prev) => prev.filter((b) => b.id !== bookingId && b._id !== bookingId));
+      setAllBookings((prev) => prev.filter((b) => b.id !== bookingId && b._id !== bookingId));
+      showToast("Booking cancelled successfully", "success");
     } catch (e) {
-      // Local fallback
+      setUserBookings((prev) => prev.filter((b) => b.id !== bookingId && b._id !== bookingId));
+      setAllBookings((prev) => prev.filter((b) => b.id !== bookingId && b._id !== bookingId));
+      showToast("Booking cancelled", "success");
+    }
+  };
+
+  const addConnect = async (c) => {
+    const payload = {
+      ...c,
+      username: currentUser?.username || currentUser?.email,
+      senderName: currentUser?.name || currentUser?.username || currentUser?.email,
+    };
+    try {
+      const res = await api.post("/connects", payload);
+      setConnects((prev) => [res.data, ...prev]);
+    } catch (e) {
       const id = uid();
       setConnects((prev) => [{ ...payload, id, status: "pending" }, ...prev]);
       scheduleResolution(id, setConnects);
     }
   };
 
-  // CREATE Join request
   const addJoin = async (j) => {
-    const payload = { ...j, username: currentUser?.username };
+    const payload = { ...j, username: currentUser?.username || currentUser?.email };
     try {
-      const res = await fetch(`${API_URL}/joins`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-      const data = await res.json();
-      setJoins((prev) => [data, ...prev]);
+      const res = await api.post("/joins", payload);
+      setJoins((prev) => [res.data, ...prev]);
     } catch (e) {
-      // Local fallback
       const id = uid();
       setJoins((prev) => [{ ...payload, id, status: "pending" }, ...prev]);
       scheduleResolution(id, setJoins);
     }
   };
 
-  // CREATE Match Challenge request
   const addMatch = async (m) => {
-    const payload = { ...m, username: currentUser?.username };
+    const payload = { ...m, username: currentUser?.username || currentUser?.email };
     try {
-      const res = await fetch(`${API_URL}/matches`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-      const data = await res.json();
-      setMatches((prev) => [data, ...prev]);
+      const res = await api.post("/matches", payload);
+      setMatches((prev) => [res.data, ...prev]);
     } catch (e) {
-      // Local fallback
       const id = uid();
       setMatches((prev) => [{ ...payload, id, status: "pending" }, ...prev]);
       scheduleResolution(id, setMatches);
     }
   };
 
-  // CREATE/Register a new Team
   const addTeam = async (t) => {
     try {
-      const res = await fetch(`${API_URL}/teams`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(t),
-      });
-      const data = await res.json();
-      setCreatedTeams((prev) => [data, ...prev]);
+      const res = await api.post("/teams", t);
+      setCreatedTeams((prev) => [res.data, ...prev]);
     } catch (e) {
-      // Local fallback
       setCreatedTeams((prev) => [t, ...prev]);
     }
   };
 
-  // CREATE/Register a new Player profile
   const addPlayer = async (p) => {
     try {
-      const res = await fetch(`${API_URL}/players`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(p),
-      });
-      const data = await res.json();
-      setCreatedPlayers((prev) => [data, ...prev]);
+      const res = await api.post("/players", p);
+      setCreatedPlayers((prev) => [res.data, ...prev]);
     } catch (e) {
-      // Local fallback
       setCreatedPlayers((prev) => [p, ...prev]);
     }
   };
 
-  // CREATE Message in thread (with simulated delayed auto-reply)
   const sendMessage = async (player, text) => {
     const payload = {
       playerName: player.name,
       playerAvatar: player.avatar,
       sport: player.sport,
       messageText: text,
-      username: currentUser?.username,
+      username: currentUser?.username || currentUser?.email,
+      senderName: currentUser?.name || currentUser?.username || currentUser?.email,
     };
     try {
-      const res = await fetch(`${API_URL}/threads`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-      const data = await res.json();
+      const res = await api.post("/threads", payload);
       setThreads((prev) => {
         const otherThreads = prev.filter((t) => t.playerName !== player.name);
-        return [data, ...otherThreads];
+        return [res.data, ...otherThreads];
       });
     } catch (e) {
-      // Local fallback
       setThreads((prev) => {
         const existing = prev.find((t) => t.playerName === player.name);
         const myMsg = { from: "me", text, time: now() };
@@ -294,7 +336,7 @@ export function AppProvider({ children }) {
           return prev.map((t) =>
             t.playerName === player.name
               ? { ...t, messages: [...t.messages, myMsg] }
-              : t,
+              : t
           );
         }
         return [
@@ -304,7 +346,7 @@ export function AppProvider({ children }) {
             playerAvatar: player.avatar,
             sport: player.sport,
             messages: [myMsg],
-            username: currentUser?.username,
+            username: currentUser?.username || currentUser?.email,
           },
           ...prev,
         ];
@@ -312,50 +354,145 @@ export function AppProvider({ children }) {
     }
   };
 
-  // --- USER AUTHENTICATION HANDLERS ---
-
-  // POST Request to Login view
-  const login = async (username, password) => {
-    const res = await fetch(`${API_URL}/auth/login`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ username, password }),
-    });
-    if (!res.ok) {
-      const errData = await res.json();
-      throw new Error(errData.error || "Login failed");
+  const login = async (email, password) => {
+    try {
+      const userData = await authApi.login(email, password);
+      const fullUserData = {
+        ...userData,
+        username: userData.username || userData.email,
+      };
+      setCurrentUser(fullUserData);
+      localStorage.setItem("playmates_token", userData.token);
+      localStorage.setItem("playmates_user", JSON.stringify(fullUserData));
+      showToast("Login Successful", "success");
+      return fullUserData;
+    } catch (err) {
+      const errMessage = err.response?.data?.error || "Login failed";
+      showToast(errMessage, "error");
+      throw new Error(errMessage);
     }
-    const userData = await res.json();
-    setCurrentUser(userData);
-    localStorage.setItem("playmates_user", JSON.stringify(userData));
-    return userData;
   };
 
-  // POST Request to Signup view
-  const signup = async (signupData) => {
-    const res = await fetch(`${API_URL}/auth/signup`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(signupData),
-    });
-    if (!res.ok) {
-      const errData = await res.json();
-      throw new Error(errData.error || "Registration failed");
-    }
-    const data = await res.json();
-    return data;
-  };
-
-  // Clear session state and storage
   const logout = () => {
     setCurrentUser(null);
+    localStorage.removeItem("playmates_token");
     localStorage.removeItem("playmates_user");
+    showToast("Logged out successfully", "success");
   };
+
+  const signup = async (signupData) => {
+    try {
+      const data = await authApi.register(signupData);
+      const fullUserData = {
+        ...data,
+        username: data.username || data.email || signupData.email,
+      };
+      if (data.token) {
+        setCurrentUser(fullUserData);
+        localStorage.setItem("playmates_token", data.token);
+        localStorage.setItem("playmates_user", JSON.stringify(fullUserData));
+      }
+
+      const avatarInitials = signupData.name?.split(" ")?.map((w) => w[0])?.join("")?.toUpperCase()?.slice(0, 2) || "P";
+      const newPlayerObj = {
+        _id: "player_" + (data._id || Date.now()),
+        id: "player_" + (data._id || Date.now()),
+        name: signupData.name,
+        sport: signupData.sport || "football",
+        position: "All-rounder",
+        area: "Satellite",
+        level: "Intermediate",
+        avatar: avatarInitials,
+      };
+      setCreatedPlayers((prev) => {
+        const exists = prev.some((p) => p.name.toLowerCase() === signupData.name.toLowerCase());
+        if (exists) return prev;
+        return [newPlayerObj, ...prev];
+      });
+      showToast("Account Created & Logged In!", "success");
+      return fullUserData;
+    } catch (err) {
+      const errMessage = err.response?.data?.error || "Registration failed";
+      showToast(errMessage, "error");
+      throw new Error(errMessage);
+    }
+  };
+
+  const updateProfile = async (profileData) => {
+    try {
+      const data = await authApi.updateProfile(profileData);
+      const token = localStorage.getItem("playmates_token");
+      const fullUserData = {
+        ...data,
+        token,
+        username: data.username || data.email,
+      };
+      setCurrentUser(fullUserData);
+      localStorage.setItem("playmates_user", JSON.stringify(fullUserData));
+      showToast("Profile Updated Successfully", "success");
+      return fullUserData;
+    } catch (err) {
+      const errMessage = err.response?.data?.error || "Profile update failed";
+      showToast(errMessage, "error");
+      throw new Error(errMessage);
+    }
+  };
+
+  const updateConnectStatus = async (connectId, status, isNotified = false) => {
+    try {
+      const res = await api.put(`/connects/${connectId}`, { status, notified: isNotified });
+      setConnects((prev) =>
+        prev.map((c) => ((c._id || c.id) === connectId ? res.data : c))
+      );
+      if (!isNotified) {
+        showToast(`Connection request ${status}`, "success");
+      }
+      return res.data;
+    } catch (e) {
+      setConnects((prev) =>
+        prev.map((c) => ((c._id || c.id) === connectId ? { ...c, status, notified: isNotified } : c))
+      );
+      if (!isNotified) {
+        showToast(`Connection request ${status}`, "success");
+      }
+    }
+  };
+
+  const notifiedConnectIdsRef = useRef(new Set());
+
+  // Automatic Notification Check when User Logs in / Returns
+  useEffect(() => {
+    if (!currentUser || connects.length === 0) return;
+    const userSelfName = (currentUser.name || currentUser.username || "").toLowerCase();
+    const userSelfEmail = (currentUser.email || "").toLowerCase();
+
+    connects.forEach((c) => {
+      const cId = c._id || c.id;
+      if (!cId || notifiedConnectIdsRef.current.has(cId)) return;
+
+      const senderLower = (c.username || c.senderName || "").toLowerCase();
+      const isSender =
+        senderLower === userSelfName ||
+        senderLower === userSelfEmail ||
+        (userSelfName && senderLower.includes(userSelfName));
+
+      if (isSender && c.status && c.status !== "pending" && !c.notified) {
+        notifiedConnectIdsRef.current.add(cId);
+        if (c.status === "accepted") {
+          showToast(`🎉 ${c.playerName} accepted your connection request!`, "success");
+        } else if (c.status === "rejected") {
+          showToast(`❌ ${c.playerName} declined your connection request.`, "info");
+        }
+        api.put(`/connects/${cId}`, { status: c.status, notified: true }).catch(() => {});
+      }
+    });
+  }, [currentUser, connects]);
 
   return (
     <AppContext.Provider
       value={{
-        bookings,
+        bookings: userBookings,
+        allBookings,
         connects,
         joins,
         matches,
@@ -363,7 +500,9 @@ export function AppProvider({ children }) {
         createdTeams,
         createdPlayers,
         addBooking,
+        cancelBooking,
         addConnect,
+        updateConnectStatus,
         addJoin,
         addMatch,
         addTeam,
@@ -372,7 +511,11 @@ export function AppProvider({ children }) {
         currentUser,
         login,
         signup,
+        updateProfile,
         logout,
+        toast,
+        toastType,
+        showToast,
       }}
     >
       {children}
@@ -380,10 +523,6 @@ export function AppProvider({ children }) {
   );
 }
 
-/**
- * CUSTOM HOOK
- * Provides an easy way for components to import the context.
- */
 export function useApp() {
   const ctx = useContext(AppContext);
   if (!ctx) throw new Error("useApp must be used within AppProvider");

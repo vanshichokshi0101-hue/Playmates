@@ -1,11 +1,7 @@
 @import 'tailwindcss';
-@import 'tw-animate-css';
-@import 'shadcn/tailwind.css';
-
-@custom-variant dark (&:is(.dark *));
 
 @theme inline {
-  --font-sans: 'Inter', 'Inter Fallback';
+  --font-sans: 'Inter', sans-serif;
   --font-mono: 'JetBrains Mono', monospace;
 
   --color-background: var(--background);
@@ -38,36 +34,33 @@
 
 :root {
   color-scheme: light;
-  --background: oklch(0.98 0.003 240);
-  --foreground: oklch(0.12 0.01 240);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.12 0.01 240);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.12 0.01 240);
-  --primary: oklch(0.45 0.18 142);
-  --primary-foreground: oklch(0.98 0 0);
-  --secondary: oklch(0.95 0.005 240);
-  --secondary-foreground: oklch(0.25 0.01 240);
-  --muted: oklch(0.95 0.004 240);
-  --muted-foreground: oklch(0.52 0.01 240);
-  --accent: oklch(0.95 0.008 142);
-  --accent-foreground: oklch(0.35 0.15 142);
-  --destructive: oklch(0.577 0.245 27.325);
-  --border: oklch(0.9 0.004 240);
-  --input: oklch(0.93 0.004 240);
-  --ring: oklch(0.45 0.18 142);
-  --sport: oklch(0.45 0.18 142);
-  --sport-foreground: oklch(0.98 0 0);
+  --background: #f8fafc;
+  --foreground: #0f172a;
+  --card: #ffffff;
+  --card-foreground: #0f172a;
+  --popover: #ffffff;
+  --popover-foreground: #0f172a;
+  --primary: #059669;
+  --primary-foreground: #ffffff;
+  --secondary: #f1f5f9;
+  --secondary-foreground: #1e293b;
+  --muted: #f1f5f9;
+  --muted-foreground: #64748b;
+  --accent: #ecfdf5;
+  --accent-foreground: #047857;
+  --destructive: #ef4444;
+  --border: #e2e8f0;
+  --input: #e2e8f0;
+  --ring: #059669;
+  --sport: #059669;
+  --sport-foreground: #ffffff;
   --radius: 0.75rem;
 }
 
-@layer base {
-  * {
-    @apply border-border outline-ring/50;
-  }
-  body {
-    @apply bg-background text-foreground font-sans;
-  }
+body {
+  background-color: var(--background);
+  color: var(--foreground);
+  font-family: var(--font-sans);
 }
 
 @layer utilities {

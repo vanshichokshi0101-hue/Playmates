@@ -1,57 +1,25 @@
 import { useState } from "react";
-import { X, MapPin, Star, ChevronRight, CheckCircle } from "lucide-react";
+import { X, MapPin, Star, ChevronRight, CheckCircle, AlertCircle } from "lucide-react";
 import { TIME_SLOTS } from "@/lib/data";
 import { useApp } from "@/lib/store";
 
-// Static Array mapping dates: Generates next 7 days dynamically
 const DATES = Array.from({ length: 7 }, (_, i) => {
   const d = new Date();
   d.setDate(d.getDate() + i);
   return d;
 });
 
-/**
- * TURF BOOKING MODAL COMPONENT
- * 
- * Manages the multi-step booking process flow for a selected venue:
- * - "select": User selects booking date & hourly slots.
- * - "confirm": User fills name & phone, reviews receipt.
- * - "success": Displays booking confirmation details.
- * 
- * Props:
- * - venue (object): Details of the target turf/venue to book.
- * - onClose (function): Close modal handler callback.
- */
 export default function BookingModal({ venue, onClose }) {
-  // Access global context action to dispatch new bookings
-  const { addBooking } = useApp();
+  const { addBooking, allBookings, currentUser } = useApp();
 
-  // Local React States to control flow, dates, slots, and text inputs
-  const [selectedDate, setSelectedDate] = useState(0); // Index of selected date in DATES array (0-6)
-  const [selectedSlots, setSelectedSlots] = useState([]); // List of selected hourly time slot strings
-  const [step, setStep] = useState("select"); // "select" | "confirm" | "success"
-  const [name, setName] = useState(""); // User's name text input
-  const [phone, setPhone] = useState(""); // User's phone text input
+  const [selectedDate, setSelectedDate] = useState(0);
+  const [selectedSlots, setSelectedSlots] = useState([]);
+  const [step, setStep] = useState("select");
+  const [name, setName] = useState(currentUser?.name || "");
+  const [phone, setPhone] = useState(currentUser?.phone || "");
+  const [errorMsg, setErrorMsg] = useState("");
+  const [loading, setLoading] = useState(false);
 
-  /**
-   * Helper function: Toggles selection of an hourly slot in state.
-   */
-  const toggleSlot = (slot) => {
-    // If the venue doesn't have this slot available today, ignore the click
-    if (!venue.availableSlots.includes(slot)) return;
-    
-    setSelectedSlots((prev) =>
-      prev.includes(slot)
-        ? prev.filter((s) => s !== slot) // Remove if already selected
-        : [...prev, slot] // Append if not yet selected
-    );
-  };
-
-  // Derived Values: Automatically recalculates when slot count changes
-  const totalHours = selectedSlots.length;
-  const totalAmount = totalHours * venue.pricePerHour;
-
-  // Formatter function to render dates nicely (e.g. "Sat, 5 Jul")
   const formatDate = (d) =>
     d.toLocaleDateString("en-IN", {
       weekday: "short",
@@ -59,7 +27,56 @@ export default function BookingModal({ venue, onClose }) {
       month: "short",
     });
 
-  // --- STEP 3: SUCCESS VIEW RENDER ---
+  const selectedFormattedDate = formatDate(DATES[selectedDate]);
+
+  // Compute all booked slots for this specific venue and date in REAL TIME across all users
+  const bookedSlotsForDate = allBookings
+    .filter((b) => b.venueName === venue.name && b.date === selectedFormattedDate)
+    .flatMap((b) => b.slots || []);
+
+  const toggleSlot = (slot) => {
+    // If the slot is already booked by another user for this venue & date
+    if (bookedSlotsForDate.includes(slot)) {
+      setErrorMsg(`Slot ${slot} has already been booked by another player!`);
+      setTimeout(() => setErrorMsg(""), 4000);
+      return;
+    }
+
+    if (!venue.availableSlots.includes(slot)) return;
+
+    setErrorMsg("");
+    setSelectedSlots((prev) =>
+      prev.includes(slot)
+        ? prev.filter((s) => s !== slot)
+        : [...prev, slot]
+    );
+  };
+
+  const totalHours = selectedSlots.length;
+  const totalAmount = totalHours * venue.pricePerHour;
+
+  const handleConfirmBooking = async () => {
+    setErrorMsg("");
+    setLoading(true);
+    try {
+      await addBooking({
+        venueName: venue.name,
+        sport: venue.sport,
+        area: venue.area,
+        date: selectedFormattedDate,
+        slots: selectedSlots,
+        amount: totalAmount,
+        userName: name,
+        userPhone: phone,
+      });
+      setStep("success");
+    } catch (err) {
+      setErrorMsg(err.message || "Failed to book slot.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
   if (step === "success") {
     return (
       <div className="fixed inset-0 z-50 flex items-center justify-center bg-foreground/40 backdrop-blur-sm px-4">
@@ -72,7 +89,7 @@ export default function BookingModal({ venue, onClose }) {
           </h2>
           <p className="text-muted-foreground text-sm mb-4">
             Your slot at <strong>{venue.name}</strong> has been booked for{" "}
-            {formatDate(DATES[selectedDate])}.
+            {selectedFormattedDate}.
           </p>
           <div className="bg-secondary rounded-xl p-4 text-left mb-6 space-y-2">
             <div className="flex justify-between text-sm">
@@ -105,13 +122,12 @@ export default function BookingModal({ venue, onClose }) {
     );
   }
 
-  // --- STEPS 1 & 2: SELECTION & CONFIRMATION VIEWS ---
   return (
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-foreground/40 backdrop-blur-sm px-0 sm:px-4">
       <div className="bg-card w-full sm:max-w-lg sm:rounded-2xl rounded-t-2xl border border-border shadow-xl max-h-[90vh] overflow-y-auto">
         
-        {/* Sticky Header block containing Venue Name and Ratings */}
-        <div className="sticky top-0 bg-card/95 backdrop-blur border-b border-border flex items-center justify-between px-5 py-4 rounded-t-2xl">
+        {/* Header */}
+        <div className="sticky top-0 bg-card/95 backdrop-blur border-b border-border flex items-center justify-between px-5 py-4 rounded-t-2xl z-10">
           <div>
             <h2 className="font-semibold text-foreground">{venue.name}</h2>
             <div className="flex items-center gap-1 text-xs text-muted-foreground mt-0.5">
@@ -132,10 +148,17 @@ export default function BookingModal({ venue, onClose }) {
         </div>
 
         <div className="p-5">
-          {/* STEP 1: DATE & SLOT SELECTION SCREEN */}
+          {errorMsg && (
+            <div className="mb-4 p-3 rounded-xl bg-red-500/10 border border-red-500/30 text-red-600 text-xs font-semibold flex items-center gap-2">
+              <AlertCircle className="w-4 h-4 shrink-0" />
+              <span>{errorMsg}</span>
+            </div>
+          )}
+
+          {/* STEP 1: DATE & TIME SLOT SELECTION */}
           {step === "select" && (
             <>
-              {/* Date Pills Slider */}
+              {/* Date Selector */}
               <div className="mb-5">
                 <p className="text-sm font-semibold text-foreground mb-3">
                   Select Date
@@ -144,7 +167,11 @@ export default function BookingModal({ venue, onClose }) {
                   {DATES.map((d, i) => (
                     <button
                       key={i}
-                      onClick={() => setSelectedDate(i)}
+                      onClick={() => {
+                        setSelectedDate(i);
+                        setSelectedSlots([]);
+                        setErrorMsg("");
+                      }}
                       className={`flex flex-col items-center shrink-0 w-14 py-2.5 rounded-xl border text-xs font-medium transition-colors ${
                         selectedDate === i
                           ? "bg-primary text-primary-foreground border-primary"
@@ -165,26 +192,55 @@ export default function BookingModal({ venue, onClose }) {
                 </div>
               </div>
 
-              {/* Time Slots Grid (Green = Active/Selected, Gray = Free, Strikethrough = Taken) */}
+              {/* Time Slots Grid */}
               <div className="mb-6">
-                <p className="text-sm font-semibold text-foreground mb-3">
-                  Select Time Slots
-                </p>
+                <div className="flex items-center justify-between mb-3">
+                  <p className="text-sm font-semibold text-foreground">
+                    Select Time Slots
+                  </p>
+                </div>
+
+                {/* Status Legend Bar (Available, Sold, Selected - Excluding Bestseller) */}
+                <div className="flex items-center gap-5 py-2 px-3 bg-secondary/30 rounded-xl mb-4 text-xs font-medium border border-border/50">
+                  <span className="flex items-center gap-2">
+                    <span className="w-4 h-4 rounded border-2 border-emerald-600 bg-background inline-block shrink-0" />
+                    <span className="text-foreground">Available</span>
+                  </span>
+                  <span className="flex items-center gap-2">
+                    <span className="w-4 h-4 rounded bg-muted border border-border opacity-60 inline-block shrink-0" />
+                    <span className="text-muted-foreground">Sold</span>
+                  </span>
+                  <span className="flex items-center gap-2">
+                    <span className="w-4 h-4 rounded bg-emerald-600 border border-emerald-600 inline-block shrink-0" />
+                    <span className="text-foreground">Selected</span>
+                  </span>
+                </div>
+
                 <div className="grid grid-cols-4 sm:grid-cols-5 gap-2">
                   {TIME_SLOTS.map((slot) => {
-                    const available = venue.availableSlots.includes(slot);
+                    const isVenueAvailable = venue.availableSlots.includes(slot);
+                    const isAlreadyBooked = bookedSlotsForDate.includes(slot);
+                    const isUnavailable = !isVenueAvailable || isAlreadyBooked;
                     const selected = selectedSlots.includes(slot);
+
                     return (
                       <button
                         key={slot}
                         onClick={() => toggleSlot(slot)}
-                        disabled={!available}
-                        className={`py-2 rounded-lg text-xs font-medium border transition-colors ${
+                        disabled={isUnavailable}
+                        title={
+                          isAlreadyBooked
+                            ? "Sold"
+                            : !isVenueAvailable
+                              ? "Not available"
+                              : "Available"
+                        }
+                        className={`py-2 rounded-lg text-xs font-medium transition-all ${
                           selected
-                            ? "bg-primary text-primary-foreground border-primary"
-                            : available
-                              ? "bg-secondary text-foreground border-border hover:border-primary/50"
-                              : "bg-muted text-muted-foreground border-border opacity-50 cursor-not-allowed line-through"
+                            ? "bg-emerald-600 text-white border-2 border-emerald-600 shadow-sm"
+                            : isUnavailable
+                              ? "bg-muted text-muted-foreground border border-border opacity-40 cursor-not-allowed line-through"
+                              : "bg-background text-foreground border-2 border-emerald-600/70 hover:border-emerald-600 hover:bg-emerald-50/50"
                         }`}
                       >
                         {slot}
@@ -192,24 +248,9 @@ export default function BookingModal({ venue, onClose }) {
                     );
                   })}
                 </div>
-                {/* Visual Legend indicator */}
-                <div className="flex items-center gap-4 mt-3 text-xs text-muted-foreground">
-                  <span className="flex items-center gap-1.5">
-                    <span className="w-3 h-3 rounded bg-primary inline-block" />{" "}
-                    Selected
-                  </span>
-                  <span className="flex items-center gap-1.5">
-                    <span className="w-3 h-3 rounded bg-secondary border border-border inline-block" />{" "}
-                    Available
-                  </span>
-                  <span className="flex items-center gap-1.5">
-                    <span className="w-3 h-3 rounded bg-muted border border-border inline-block opacity-50" />{" "}
-                    Booked
-                  </span>
-                </div>
               </div>
 
-              {/* Dynamic Bill summary */}
+              {/* Bill summary */}
               {selectedSlots.length > 0 && (
                 <div className="bg-accent rounded-xl p-4 mb-4">
                   <div className="flex items-center justify-between text-sm mb-1">
@@ -222,14 +263,17 @@ export default function BookingModal({ venue, onClose }) {
                     </span>
                   </div>
                   <p className="text-xs text-muted-foreground">
-                    {formatDate(DATES[selectedDate])}
+                    {selectedFormattedDate} ({selectedSlots.join(", ")})
                   </p>
                 </div>
               )}
 
               <button
                 disabled={selectedSlots.length === 0}
-                onClick={() => setStep("confirm")} // Shift to Step 2
+                onClick={() => {
+                  setErrorMsg("");
+                  setStep("confirm");
+                }}
                 className="w-full py-3 rounded-xl bg-primary text-primary-foreground font-semibold text-sm hover:bg-primary/90 transition-colors disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center gap-2"
               >
                 Continue
@@ -238,11 +282,10 @@ export default function BookingModal({ venue, onClose }) {
             </>
           )}
 
-          {/* STEP 2: USER DETAILS & CONFIRMATION SCREEN */}
+          {/* STEP 2: USER DETAILS & CONFIRMATION */}
           {step === "confirm" && (
             <>
               <div className="mb-5">
-                {/* Visual Receipt detail */}
                 <div className="bg-secondary rounded-xl p-4 mb-5 space-y-2.5">
                   <div className="flex justify-between text-sm">
                     <span className="text-muted-foreground">Venue</span>
@@ -253,7 +296,7 @@ export default function BookingModal({ venue, onClose }) {
                   <div className="flex justify-between text-sm">
                     <span className="text-muted-foreground">Date</span>
                     <span className="font-medium text-foreground">
-                      {formatDate(DATES[selectedDate])}
+                      {selectedFormattedDate}
                     </span>
                   </div>
                   <div className="flex justify-between text-sm">
@@ -263,14 +306,13 @@ export default function BookingModal({ venue, onClose }) {
                     </span>
                   </div>
                   <div className="border-t border-border pt-2.5 flex justify-between text-sm">
-                    <span className="text-muted-foreground">Total</span>
+                    <span className="text-muted-foreground">Total Amount</span>
                     <span className="font-bold text-primary text-base">
                       ₹{totalAmount.toLocaleString()}
                     </span>
                   </div>
                 </div>
 
-                {/* Form fields for Name & Phone validation */}
                 <div className="space-y-3 mb-5">
                   <div>
                     <label className="block text-xs font-medium text-foreground mb-1.5">
@@ -299,30 +341,24 @@ export default function BookingModal({ venue, onClose }) {
                 </div>
               </div>
 
-              {/* Action buttons footer */}
               <div className="flex gap-3">
                 <button
                   onClick={() => setStep("select")}
+                  disabled={loading}
                   className="flex-1 py-3 rounded-xl border border-border text-sm font-medium text-foreground hover:bg-secondary transition-colors"
                 >
                   Back
                 </button>
                 <button
-                  disabled={!name || !phone} // Validates both fields are non-empty
-                  onClick={() => {
-                    addBooking({
-                      venueName: venue.name,
-                      sport: venue.sport,
-                      area: venue.area,
-                      date: formatDate(DATES[selectedDate]),
-                      slots: selectedSlots,
-                      amount: totalAmount,
-                    });
-                    setStep("success"); // Shift to Step 3
-                  }}
-                  className="flex-1 py-3 rounded-xl bg-primary text-primary-foreground text-sm font-semibold hover:bg-primary/90 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                  disabled={!name || !phone || loading}
+                  onClick={handleConfirmBooking}
+                  className="flex-1 py-3 rounded-xl bg-primary text-primary-foreground text-sm font-semibold hover:bg-primary/90 transition-colors disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center gap-2"
                 >
-                  Confirm Booking
+                  {loading ? (
+                    <span className="animate-spin rounded-full h-4 w-4 border-2 border-primary-foreground border-t-transparent" />
+                  ) : (
+                    "Confirm Booking"
+                  )}
                 </button>
               </div>
             </>

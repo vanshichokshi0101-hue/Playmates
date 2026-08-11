@@ -21,12 +21,15 @@ import { SPORTS, getSportColor } from "@/lib/data";
  * directories of all registered players and teams.
  */
 export default function AdminPage() {
-  const { bookings, createdPlayers, createdTeams, cancelBooking } = useApp();
+  const { bookings, allBookings, createdPlayers, createdTeams, cancelBooking } = useApp();
   const [activeView, setActiveView] = useState("bookings"); // "bookings" | "players" | "teams"
 
+  // Master list of all user bookings for Admin Console
+  const adminBookings = (allBookings && allBookings.length > 0) ? allBookings : bookings;
+
   // KPI Calculations
-  const totalRevenue = bookings.reduce((sum, b) => sum + b.amount, 0);
-  const totalBookingsCount = bookings.length;
+  const totalRevenue = adminBookings.reduce((sum, b) => sum + (Number(b.amount) || 0), 0);
+  const totalBookingsCount = adminBookings.length;
 
   return (
     <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
@@ -94,7 +97,7 @@ export default function AdminPage() {
       {/* 3. Section View Selector Tabs */}
       <div className="flex gap-2 mb-6 border-b border-border pb-px">
         {[
-          { id: "bookings", label: `Bookings (${bookings.length})` },
+          { id: "bookings", label: `Bookings (${adminBookings.length})` },
           { id: "players", label: `Players Directory (${createdPlayers.length})` },
           { id: "teams", label: `Teams Directory (${createdTeams.length})` },
         ].map((v) => (
@@ -117,7 +120,7 @@ export default function AdminPage() {
       {/* --- BOOKINGS MANAGEMENT TABLE --- */}
       {activeView === "bookings" && (
         <div className="bg-card border border-border rounded-3xl overflow-hidden shadow-sm">
-          {bookings.length === 0 ? (
+          {adminBookings.length === 0 ? (
             <div className="text-center py-16">
               <p className="text-xs text-muted-foreground">No active bookings found.</p>
             </div>
@@ -135,7 +138,7 @@ export default function AdminPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border text-xs">
-                  {bookings.map((b) => {
+                  {adminBookings.map((b) => {
                     const sport = SPORTS.find((s) => s.id === b.sport);
                     return (
                       <tr key={b.id} className="hover:bg-secondary/20 transition-colors">

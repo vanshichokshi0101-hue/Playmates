@@ -6,13 +6,23 @@ import { SPORTS } from "@/lib/data";
 import { useApp } from "@/lib/store";
 
 export default function ChatModal({ peer, onClose }) {
-  const { threads, sendMessage } = useApp();
+  const { threads, sendMessage, currentUser } = useApp();
   const [text, setText] = useState("");
   const scrollRef = useRef(null);
 
-  const thread = threads.find((t) => t.playerName === peer.name);
+  if (!peer) return null;
+
+  const peerName = peer.name || "Player";
+  const peerAvatar = peer.avatar || peerName.slice(0, 2).toUpperCase();
+
+  const thread = threads.find(
+    (t) =>
+      t.playerName &&
+      (t.playerName.toLowerCase() === peerName.toLowerCase() ||
+        t.playerName.toLowerCase().includes(peerName.toLowerCase()))
+  );
   const messages = thread?.messages ?? [];
-  const sport = SPORTS.find((s) => s.id === peer.sport);
+  const sport = SPORTS.find((s) => s.id === peer.sport) || SPORTS[0];
 
   useEffect(() => {
     scrollRef.current?.scrollTo({
@@ -33,15 +43,15 @@ export default function ChatModal({ peer, onClose }) {
       <div className="bg-card w-full sm:max-w-md sm:rounded-2xl rounded-t-2xl border border-border shadow-xl flex flex-col h-[70vh] sm:h-[32rem]">
         {/* Header */}
         <div className="flex items-center gap-3 px-4 py-3 border-b border-border">
-          <div className="w-10 h-10 rounded-full bg-primary/10 flex items-center justify-center text-primary font-bold text-sm border border-primary/20">
-            {peer.avatar}
+          <div className="w-10 h-10 rounded-full bg-emerald-600/10 text-emerald-600 font-bold text-sm border border-emerald-600/20 flex items-center justify-center shrink-0">
+            {peerAvatar}
           </div>
           <div className="flex-1 min-w-0">
             <p className="font-semibold text-foreground text-sm truncate">
-              {peer.name}
+              {peerName}
             </p>
             <p className="text-xs text-muted-foreground">
-              {sport?.icon} {sport?.label} player
+              {sport?.icon || "⚽"} {sport?.label || "Sports"} player
             </p>
           </div>
           <button
@@ -67,36 +77,44 @@ export default function ChatModal({ peer, onClose }) {
                 Start the conversation
               </p>
               <p className="text-xs text-muted-foreground mt-1 max-w-[15rem]">
-                Say hi to {peer.name.split(" ")[0]} and plan a {sport?.label}{" "}
+                Say hi to {peerName.split(" ")[0]} and plan a {sport?.label || "sports"}{" "}
                 game together.
               </p>
             </div>
           ) : (
-            messages.map((m, i) => (
-              <div
-                key={i}
-                className={`flex ${m.from === "me" ? "justify-end" : "justify-start"}`}
-              >
+            messages.map((m, i) => {
+              const isMe =
+                m.from === "me" ||
+                (m.sender && currentUser && (
+                  m.sender.toLowerCase() === currentUser.email?.toLowerCase() ||
+                  m.sender.toLowerCase() === currentUser.username?.toLowerCase() ||
+                  m.sender.toLowerCase() === currentUser.name?.toLowerCase()
+                ));
+
+              return (
                 <div
-                  className={`max-w-[75%] rounded-2xl px-3.5 py-2 ${
-                    m.from === "me"
-                      ? "bg-primary text-primary-foreground rounded-br-sm"
-                      : "bg-secondary text-foreground rounded-bl-sm"
-                  }`}
+                  key={i}
+                  className={`flex ${isMe ? "justify-end" : "justify-start"}`}
                 >
-                  <p className="text-sm leading-relaxed">{m.text}</p>
-                  <p
-                    className={`text-[10px] mt-0.5 ${
-                      m.from === "me"
-                        ? "text-primary-foreground/70"
-                        : "text-muted-foreground"
+                  <div
+                    className={`max-w-[75%] rounded-2xl px-3.5 py-2 ${
+                      isMe
+                        ? "bg-emerald-600 text-white rounded-br-sm shadow-2xs"
+                        : "bg-secondary text-foreground rounded-bl-sm"
                     }`}
                   >
-                    {m.time}
-                  </p>
+                    <p className="text-sm leading-relaxed">{m.text}</p>
+                    <p
+                      className={`text-[10px] mt-0.5 ${
+                        isMe ? "text-emerald-100" : "text-muted-foreground"
+                      }`}
+                    >
+                      {m.time}
+                    </p>
+                  </div>
                 </div>
-              </div>
-            ))
+              );
+            })
           )}
         </div>
 
@@ -116,14 +134,14 @@ export default function ChatModal({ peer, onClose }) {
               }
             }}
             placeholder="Type a message..."
-            className="flex-1 px-3 py-2.5 rounded-xl border border-input bg-background text-sm text-foreground placeholder:text-muted-foreground outline-none focus:border-primary transition-colors"
+            className="flex-1 px-3 py-2.5 rounded-xl border border-input bg-background text-sm text-foreground placeholder:text-muted-foreground outline-none focus:border-emerald-600 transition-colors"
           />
 
           <button
             onClick={handleSend}
             disabled={!text.trim()}
             aria-label="Send message"
-            className="p-2.5 rounded-xl bg-primary text-primary-foreground hover:bg-primary/90 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+            className="p-2.5 rounded-xl bg-emerald-600 text-white hover:bg-emerald-700 transition-colors disabled:opacity-40 disabled:cursor-not-allowed shadow-xs"
           >
             <Send className="w-4 h-4" />
           </button>
